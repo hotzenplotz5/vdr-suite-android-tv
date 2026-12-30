@@ -676,6 +676,23 @@ class VdrSuitePlaybackViewModel @Inject constructor(
             return
         }
 
+        // Only attempt server-side HLS restart when the server explicitly advertised resume support;
+        // otherwise never kill active playback with a doomed 409 recording_resume_sync_profile_unavailable.
+        if (!session.resumeSupported) {
+            val clampedLocalMs = if (exoDur > 0L) {
+                (targetMs - streamBasePositionMs).coerceIn(0L, (exoDur - 1_000L).coerceAtLeast(0L))
+            } else {
+                0L
+            }
+            if (exoDur > 0L) {
+                exoPlayer.seekTo(clampedLocalMs)
+            }
+            val actualPosMs = streamBasePositionMs + clampedLocalMs
+            _uiState.update { it.copy(positionMs = actualPosMs) }
+            showSeekFeedback("Pufferende ${formatShortTime(actualPosMs / 1000L)} (HLS ohne Server-Sprung)")
+            return
+        }
+
         pendingSeekTargetMs = targetMs
         val generation = ++desiredTuneGeneration
         seekRestartJob?.cancel()

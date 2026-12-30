@@ -47,9 +47,10 @@ class HardwareCapabilityProbe @Inject constructor(
         val maxH = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
 
         return ClientMediaCapabilities(
-            // VDR-Suite supports `startPositionSeconds` resume/seek on `hls-fmp4` (whereas `hls-ts`
-            // rejects positive `startPositionSeconds` with 409 `recording_resume_sync_profile_unavailable`).
-            protocols = listOf("hls"),
+            // Advertise "progressive" alongside "hls" so VDR-Suite can serve compatible HD recordings
+            // via `progressive-direct` (HTTP byte-range seeking across the full duration, like Kodi),
+            // while still falling back automatically to `hls-ts` / `hls-fmp4` when audio transcoding is needed.
+            protocols = if (preferFmp4ForSeek) listOf("hls") else listOf("progressive", "hls"),
             containers = if (preferFmp4ForSeek) listOf("fmp4") else listOf("mpeg-ts", "fmp4"),
             videoCodecs = videoCodecs,
             audioCodecs = audioCodecs,
