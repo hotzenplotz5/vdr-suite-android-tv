@@ -145,16 +145,13 @@ class VdrSuitePlaybackViewModel @Inject constructor(
 
     private val sessionMutex = Mutex()
     private var activeBaseUrl: ServerBaseUrl? = null
-    private var activeRecordingItem: RecordingItem? = null
     private var streamBasePositionMs: Long = 0L
-    private var pendingSeekTargetMs: Long? = null
     private var progressRevision: Long = 0L
     private var lastCommittedSeconds: Int = -1
     private var webVttCues: List<WebVttCue> = emptyList()
     private var positionTickerJob: Job? = null
     private var trickplayJob: Job? = null
     private var sessionJob: Job? = null
-    private var seekRestartJob: Job? = null
     private var zapDebounceJob: Job? = null
     private var liveEpgJob: Job? = null
     private var seekFeedbackJob: Job? = null
@@ -226,7 +223,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
     fun playRecording(recording: RecordingItem, resumeFromSaved: Boolean) {
         val generation = ++desiredTuneGeneration
         zapDebounceJob?.cancel()
-        seekRestartJob?.cancel()
         sessionJob?.cancel()
         sessionJob = viewModelScope.launch {
             sessionMutex.withLock {
@@ -235,9 +231,7 @@ class VdrSuitePlaybackViewModel @Inject constructor(
 
                 val baseUrl = resolveBaseUrl() ?: return@withLock
                 activeBaseUrl = baseUrl
-                activeRecordingItem = recording
                 streamBasePositionMs = 0L
-                pendingSeekTargetMs = null
 
                 _uiState.update {
                     it.copy(
@@ -328,7 +322,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
                         )
                         knownRecordingDurationMs = totalDurationSec.toLong() * 1000L
                         streamBasePositionMs = session.initialPositionSeconds.toLong().coerceAtLeast(0L) * 1000L
-                        pendingSeekTargetMs = null
                         _uiState.update {
                             it.copy(
                                 activeSession = session,
@@ -360,7 +353,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
         }
         val generation = ++desiredTuneGeneration
         zapDebounceJob?.cancel()
-        seekRestartJob?.cancel()
         tuneLiveChannelNow(channel, generation)
     }
 
@@ -636,14 +628,15 @@ class VdrSuitePlaybackViewModel @Inject constructor(
     }
 
     private fun currentRecordingPositionMs(): Long =
-        pendingSeekTargetMs ?: (streamBasePositionMs + exoPlayer.currentPosition.coerceAtLeast(0L))
+        streamBasePositionMs + exoPlayer.currentPosition.coerceAtLeast(0L)
 
     /**
-     * Hybrid Recording Seek:
-     * - For progressive streams or targets inside the already-remuxed HLS window, seeks instantly via ExoPlayer.
-     * - For HLS targets outside the currently available EVENT playlist window (e.g. +5m / +10m / cut marks
-     *   or backward before streamBasePositionMs), updates the UI & Trickplay preview immediately and
-     *   restarts the VDR-Suite HLS session at `startPositionSeconds` after a short 600ms debounce.
+     * Recording Seek:
+     * - Seeks immediately via ExoPlayer within the available stream duration.
+     * - Note: VDR-Suite Public API v1 Device sessions currently serve recordings as growing
+     *   EVENT HLS playlists and reject mid-playback `startPositionSeconds` restarts with
+     *   HTTP 409 `recording_resume_sync_profile_unavailable`, so we never tear down an active
+     *   playback session on forward seeks; instead we clamp cleanly to the buffered frontier.
      */
     private fun seekToAbsoluteRecordingPositionMs(
         session: ActiveMediaSession.Recording,
@@ -651,151 +644,32 @@ class VdrSuitePlaybackViewModel @Inject constructor(
         feedbackLabel: String,
     ) {
         val exoDur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
-        val maxDur = maxOf(knownRecordingDurationMs, streamBasePositionMs + exoDur)
-        val safeMax = if (maxDur > 3_000L) maxDur - 2_000L else maxDur
-        val targetMs = if (safeMax > 0L) rawTargetMs.coerceIn(0L, safeMax) else rawTargetMs.coerceAtLeast(0L)
-
-        showSeekFeedback(feedbackLabel)
-        _uiState.update { it.copy(positionMs = targetMs) }
-        requestTrickplayPreview(session.sessionId, (targetMs / 1000L).toInt())
+        val maxKnownDur = maxOf(knownRecordingDurationMs, streamBasePositionMs + exoDur)
+        val clampedKnownTarget = if (maxKnownDur > 0L) rawTargetMs.coerceIn(0L, maxKnownDur) else rawTargetMs.coerceAtLeast(0L)
 
         if (!session.profile.isHls) {
-            exoPlayer.seekTo(targetMs)
+            exoPlayer.seekTo(clampedKnownTarget)
+            showSeekFeedback(feedbackLabel)
+            _uiState.update { it.copy(positionMs = clampedKnownTarget) }
+            requestTrickplayPreview(session.sessionId, (clampedKnownTarget / 1000L).toInt())
             return
         }
 
         val windowStartMs = streamBasePositionMs
-        val windowEndMs = streamBasePositionMs + exoDur
-        val withinLocalHlsWindow = pendingSeekTargetMs == null &&
-            exoDur > 0L &&
-            targetMs >= windowStartMs &&
-            targetMs <= (windowEndMs - 2_000L)
+        val windowEndMs = if (exoDur > 0L) streamBasePositionMs + exoDur else streamBasePositionMs
+        val targetInBufferMs = clampedKnownTarget.coerceIn(windowStartMs, windowEndMs)
+        val localSeekMs = (targetInBufferMs - streamBasePositionMs).coerceAtLeast(0L)
+        exoPlayer.seekTo(localSeekMs)
 
-        if (withinLocalHlsWindow) {
-            exoPlayer.seekTo((targetMs - streamBasePositionMs).coerceAtLeast(0L))
-            return
+        val reachedBufferEdge = exoDur > 0L && clampedKnownTarget > windowEndMs + 2_000L
+        val label = if (reachedBufferEdge) {
+            "Pufferende ${formatShortTime(windowEndMs / 1000L)} (HLS)"
+        } else {
+            feedbackLabel
         }
-
-        // Only attempt server-side HLS restart when the server explicitly advertised resume support;
-        // otherwise never kill active playback with a doomed 409 recording_resume_sync_profile_unavailable.
-        if (!session.resumeSupported) {
-            val clampedLocalMs = if (exoDur > 0L) {
-                (targetMs - streamBasePositionMs).coerceIn(0L, (exoDur - 1_000L).coerceAtLeast(0L))
-            } else {
-                0L
-            }
-            if (exoDur > 0L) {
-                exoPlayer.seekTo(clampedLocalMs)
-            }
-            val actualPosMs = streamBasePositionMs + clampedLocalMs
-            _uiState.update { it.copy(positionMs = actualPosMs) }
-            showSeekFeedback("Pufferende ${formatShortTime(actualPosMs / 1000L)} (HLS ohne Server-Sprung)")
-            return
-        }
-
-        pendingSeekTargetMs = targetMs
-        val generation = ++desiredTuneGeneration
-        seekRestartJob?.cancel()
-        seekRestartJob = viewModelScope.launch {
-            delay(600L)
-            if (generation == desiredTuneGeneration) {
-                restartRecordingSessionAt(targetMs = targetMs, generation = generation)
-            }
-        }
-    }
-
-    private fun restartRecordingSessionAt(targetMs: Long, generation: Long) {
-        sessionJob?.cancel()
-        sessionJob = viewModelScope.launch {
-            sessionMutex.withLock {
-                if (generation != desiredTuneGeneration) return@withLock
-                val recording = activeRecordingItem ?: return@withLock
-                val baseUrl = activeBaseUrl ?: resolveBaseUrl() ?: return@withLock
-                val previous = _uiState.value.activeSession as? ActiveMediaSession.Recording
-                val targetSeconds = (targetMs / 1000L).toInt().coerceAtLeast(0)
-
-                positionTickerJob?.cancel()
-                trickplayJob?.cancel()
-                webVttCues = emptyList()
-                exoPlayer.stop()
-                exoPlayer.clearMediaItems()
-
-                _uiState.update {
-                    it.copy(
-                        isPreparing = true,
-                        isPlaying = false,
-                        positionMs = targetMs,
-                        errorMessage = null,
-                    )
-                }
-
-                if (previous != null) {
-                    withContext(NonCancellable) {
-                        playbackRepository.stopRecordingSession(baseUrl, previous.backendId, previous.sessionId)
-                    }
-                }
-                if (generation != desiredTuneGeneration) return@withLock
-
-                val created = withContext(NonCancellable) {
-                    playbackRepository.startRecordingSession(
-                        baseUrl = baseUrl,
-                        recording = recording,
-                        capabilities = capabilityProbe.probeRecordingCapabilities(
-                            preferFmp4ForSeek = targetSeconds > 0,
-                        ),
-                        profileKey = capabilityProbe.buildProfileKey(),
-                        startPositionSeconds = targetSeconds.takeIf { it > 0 },
-                    )
-                }
-
-                when (created) {
-                    is ApiResult.Failure -> {
-                        if (generation == desiredTuneGeneration) {
-                            pendingSeekTargetMs = null
-                            _uiState.update {
-                                it.copy(
-                                    isPreparing = false,
-                                    errorMessage = "Sprung auf ${formatShortTime(targetSeconds.toLong())} fehlgeschlagen: ${created.error.userMessage}",
-                                )
-                            }
-                        }
-                    }
-
-                    is ApiResult.Success -> {
-                        if (generation != desiredTuneGeneration) {
-                            withContext(NonCancellable) {
-                                playbackRepository.stopRecordingSession(
-                                    baseUrl,
-                                    created.value.backendId,
-                                    created.value.sessionId,
-                                )
-                            }
-                            return@withLock
-                        }
-                        val session = created.value.copy(initialProgressRevision = progressRevision)
-                        val totalDurationSec = maxOf(
-                            session.durationSeconds ?: 0,
-                            recording.durationSeconds ?: 0,
-                        )
-                        if (totalDurationSec > 0) {
-                            knownRecordingDurationMs = totalDurationSec.toLong() * 1000L
-                        }
-                        streamBasePositionMs = session.initialPositionSeconds.toLong().coerceAtLeast(0L) * 1000L
-                        pendingSeekTargetMs = null
-                        _uiState.update {
-                            it.copy(
-                                activeSession = session,
-                                positionMs = streamBasePositionMs,
-                                durationMs = if (knownRecordingDurationMs > 0L) knownRecordingDurationMs else it.durationMs,
-                            )
-                        }
-                        prepareExoPlayer(session)
-                        startPositionTicker()
-                        loadTracksForSession(baseUrl, session.sessionId)
-                    }
-                }
-            }
-        }
+        showSeekFeedback(label)
+        _uiState.update { it.copy(positionMs = targetInBufferMs) }
+        requestTrickplayPreview(session.sessionId, (targetInBufferMs / 1000L).toInt())
     }
 
     private fun loadRecordingMarks(baseUrl: ServerBaseUrl, backendId: String, recordingId: String) {
@@ -871,7 +745,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
     fun stopPlayback() {
         ++desiredTuneGeneration
         zapDebounceJob?.cancel()
-        seekRestartJob?.cancel()
         liveEpgJob?.cancel()
         sessionJob?.cancel()
         viewModelScope.launch {
@@ -912,7 +785,7 @@ class VdrSuitePlaybackViewModel @Inject constructor(
             var tickCount = 0
             while (isActive) {
                 val relPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val pos = pendingSeekTargetMs ?: (streamBasePositionMs + relPos)
+                val pos = streamBasePositionMs + relPos
                 val exoDur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
                 val effectiveDuration = maxOf(knownRecordingDurationMs, streamBasePositionMs + exoDur)
                 val subText = if (webVttCues.isNotEmpty()) {
@@ -928,7 +801,7 @@ class VdrSuitePlaybackViewModel @Inject constructor(
                     )
                 }
                 tickCount++
-                if (tickCount % 20 == 0 && exoPlayer.isPlaying && pendingSeekTargetMs == null) {
+                if (tickCount % 20 == 0 && exoPlayer.isPlaying) {
                     commitCurrentRecordingProgressIfNeeded()
                 }
                 delay(1_000L)
@@ -965,7 +838,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
     private fun commitCurrentRecordingProgressIfNeeded() {
         val session = _uiState.value.activeSession as? ActiveMediaSession.Recording ?: return
         val baseUrl = activeBaseUrl ?: return
-        if (pendingSeekTargetMs != null) return
         val measuredSeconds = ((streamBasePositionMs + exoPlayer.currentPosition.coerceAtLeast(0L)) / 1000L).toInt()
         if (measuredSeconds <= 0 || measuredSeconds == lastCommittedSeconds) return
         lastCommittedSeconds = measuredSeconds
@@ -993,7 +865,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
         positionTickerJob?.cancel()
         trickplayJob?.cancel()
         seekFeedbackJob?.cancel()
-        seekRestartJob?.cancel()
         webVttCues = emptyList()
         knownRecordingDurationMs = 0L
         consecutiveSeekCount = 0
@@ -1017,8 +888,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
         }
 
         streamBasePositionMs = 0L
-        pendingSeekTargetMs = null
-        activeRecordingItem = null
 
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -1166,7 +1035,6 @@ class VdrSuitePlaybackViewModel @Inject constructor(
     override fun onCleared() {
         positionTickerJob?.cancel()
         trickplayJob?.cancel()
-        seekRestartJob?.cancel()
         exoPlayer.release()
         playbackRepository.clearActiveMediaCookie()
         super.onCleared()
