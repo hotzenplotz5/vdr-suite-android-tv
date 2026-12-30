@@ -64,10 +64,10 @@ import de.vdrsuite.tv.core.ui.components.VdrSuiteChannelLogoResolver
 import de.vdrsuite.tv.core.ui.theme.VdrSuiteColors
 
 /**
- * Clean 1-Click Android TV Recordings Library (Channels DVR / Jellyfin TV style):
+ * Clean 1-Click Android TV Recordings Library:
  * - Moving D-Pad focus shows full recording details automatically on the right.
  * - Pressing OK on a folder enters it; Back steps up one folder level.
- * - Pressing OK on a recording immediately starts playback (or asks Resume / Start Over if in progress).
+ * - Pressing OK on a recording immediately starts playback; Long-Press OK / Menu opens actions.
  */
 @Composable
 fun RecordingsScreen(
@@ -90,14 +90,22 @@ fun RecordingsScreen(
     var renameRecording by remember { mutableStateOf<RecordingItem?>(null) }
     var moveRecording by remember { mutableStateOf<RecordingItem?>(null) }
 
-    val hasAnyModal = contextMenuRecording != null || confirmDeleteRecording != null || renameRecording != null || moveRecording != null
+    val hasAnyModal = contextMenuRecording != null ||
+        confirmDeleteRecording != null ||
+        renameRecording != null ||
+        moveRecording != null
+
     BackHandler(enabled = hasAnyModal) {
         contextMenuRecording = null
         confirmDeleteRecording = null
         renameRecording = null
         moveRecording = null
     }
-    BackHandler(enabled = !hasAnyModal && uiState.mode == RecordingBrowseMode.FOLDERS && uiState.currentFolderId.isNotBlank()) {
+    BackHandler(
+        enabled = !hasAnyModal &&
+            uiState.mode == RecordingBrowseMode.FOLDERS &&
+            uiState.currentFolderId.isNotBlank(),
+    ) {
         onNavigateUpFolder()
     }
 
@@ -107,130 +115,34 @@ fun RecordingsScreen(
                 .fillMaxSize()
                 .padding(horizontal = 32.dp, vertical = 22.dp),
         ) {
-            // Clean Header (only title + back button when inside a folder)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (uiState.mode == RecordingBrowseMode.FOLDERS && uiState.breadcrumbs.isNotEmpty()) {
-                        uiState.breadcrumbs.last().name
-                    } else {
-                        "Aufnahmen"
-                    },
-                    color = VdrSuiteColors.TextPrimary,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (uiState.mode == RecordingBrowseMode.FOLDERS && uiState.currentFolderId.isNotBlank()) {
-                    TvActionButton(label = "← Zurück", onClick = onNavigateUpFolder)
-                }
-                if (uiState.backends.size > 1) {
-                    TvActionButton(
-                        label = uiState.activeBackend?.name ?: "Backend",
-                        onClick = onSwitchBackend,
-                    )
-                }
-                if (uiState.entriesState !is TvViewState.Content) {
-                    TvActionButton(label = "Aktualisieren", onClick = onRefresh)
-                }
-            }
+            RecordingsHeader(
+                uiState = uiState,
+                onNavigateUpFolder = onNavigateUpFolder,
+                onSwitchBackend = onSwitchBackend,
+                onRefresh = onRefresh,
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2-Pane Split: Left Simple Filter Bar + List | Right Automatic Detail Preview
             Row(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                Column(
+                RecordingsListPane(
+                    uiState = uiState,
+                    onSelectSortTab = onSelectSortTab,
+                    onOpenFolder = onOpenFolder,
+                    onFocusRecording = onFocusRecording,
+                    onPlayRecording = onPlayRecording,
+                    onOpenContextMenu = { contextMenuRecording = it },
+                    onLoadMore = onLoadMore,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                ) {
-                    // Simple view/sort selector directly above the list (switches on focus, no OK needed)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    ) {
-                        RecordingSortTab.entries.forEach { tab ->
-                            TvActionButton(
-                                label = tab.label,
-                                primary = uiState.sortTab == tab,
-                                onClick = { onSelectSortTab(tab) },
-                                modifier = Modifier.onFocusChanged {
-                                    if (it.isFocused && uiState.sortTab != tab) onSelectSortTab(tab)
-                                },
-                            )
-                        }
-                    }
+                )
 
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        when (val state = uiState.entriesState) {
-                            is TvViewState.Content -> {
-                                val displayed = uiState.displayedEntries
-                                LazyColumn(
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(
-                                        items = displayed,
-                                        key = { entry ->
-                                            when (entry) {
-                                                is RecordingBrowseEntry.Folder -> "fld:${entry.folder.folderId}"
-                                                is RecordingBrowseEntry.Recording -> "rec:${entry.recording.recordingId}"
-                                            }
-                                        },
-                                    ) { entry ->
-                                        when (entry) {
-                                            is RecordingBrowseEntry.Folder -> CleanFolderRow(
-                                                name = entry.folder.name,
-                                                count = entry.folder.recordingCount,
-                                                onClick = { onOpenFolder(entry.folder.folderId) },
-                                            )
-
-                                            is RecordingBrowseEntry.Recording -> {
-                                                val rec = entry.recording
-                                                val savedPos = uiState.savedPositionFor(rec.recordingId)
-                                                CleanRecordingRow(
-                                                    recording = rec,
-                                                    savedPositionSeconds = savedPos,
-                                                    onFocused = { onFocusRecording(rec) },
-                                                    onClick = { onPlayRecording(rec, false) },
-                                                    onLongClick = { contextMenuRecording = rec },
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (uiState.hasMore) {
-                                        item(key = "load-more-recordings") {
-                                            Box(modifier = Modifier.padding(top = 12.dp)) {
-                                                TvActionButton(
-                                                    label = if (uiState.isLoadingMore) "Lädt …" else "Weitere Aufnahmen laden",
-                                                    enabled = !uiState.isLoadingMore,
-                                                    onClick = onLoadMore,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                TvStatusCard(viewState = state, modifier = Modifier.fillMaxSize())
-                            }
-                        }
-                    }
-                }
-
-                // Right Pane: Clean Automatic Preview (no extra click needed to read details)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -256,230 +168,65 @@ fun RecordingsScreen(
             }
         }
 
-        // Long-Press OK Context Menu for Recordings
         contextMenuRecording?.let { rec ->
-            val firstFocus = remember { FocusRequester() }
-            LaunchedEffect(rec.recordingId) { runCatching { firstFocus.requestFocus() } }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC000000)),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .width(460.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(VdrSuiteColors.SurfaceCardElevated)
-                        .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
-                        .padding(26.dp),
-                ) {
-                    Text(
-                        text = rec.title,
-                        color = VdrSuiteColors.TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    TvActionButton(
-                        label = "▸  Abspielen",
-                        primary = true,
-                        onClick = {
-                            contextMenuRecording = null
-                            onPlayRecording(rec, false)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(firstFocus),
-                    )
-                    TvActionButton(
-                        label = "Umbenennen",
-                        onClick = {
-                            contextMenuRecording = null
-                            renameRecording = rec
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TvActionButton(
-                        label = "In Ordner verschieben",
-                        onClick = {
-                            contextMenuRecording = null
-                            moveRecording = rec
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TvActionButton(
-                        label = "🗑  Löschen",
-                        onClick = {
-                            contextMenuRecording = null
-                            confirmDeleteRecording = rec
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TvActionButton(
-                        label = "Abbrechen",
-                        onClick = { contextMenuRecording = null },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            RecordingContextMenuDialog(
+                recording = rec,
+                onPlay = {
+                    contextMenuRecording = null
+                    onPlayRecording(rec, false)
+                },
+                onRename = {
+                    contextMenuRecording = null
+                    renameRecording = rec
+                },
+                onMove = {
+                    contextMenuRecording = null
+                    moveRecording = rec
+                },
+                onDelete = {
+                    contextMenuRecording = null
+                    confirmDeleteRecording = rec
+                },
+                onDismiss = { contextMenuRecording = null },
+            )
         }
 
-        // Destructive Action Confirmation Dialog (Delete)
         confirmDeleteRecording?.let { rec ->
-            val cancelFocus = remember { FocusRequester() }
-            LaunchedEffect(rec.recordingId) { runCatching { cancelFocus.requestFocus() } }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xDD000000)),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .width(500.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(VdrSuiteColors.SurfaceCardElevated)
-                        .border(1.5.dp, VdrSuiteColors.BorderError, RoundedCornerShape(20.dp))
-                        .padding(28.dp),
-                ) {
-                    Text(
-                        text = "Aufnahme endgültig löschen?",
-                        color = VdrSuiteColors.StatusError,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = rec.title,
-                        color = VdrSuiteColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Diese Aktion kann nicht rückgängig gemacht werden.",
-                        color = VdrSuiteColors.TextSecondary,
-                        fontSize = 14.sp,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvActionButton(
-                            label = "Abbrechen",
-                            primary = true,
-                            onClick = { confirmDeleteRecording = null },
-                            modifier = Modifier.focusRequester(cancelFocus),
-                        )
-                        TvActionButton(
-                            label = "Ja, endgültig löschen",
-                            enabled = !uiState.isMutating,
-                            onClick = {
-                                confirmDeleteRecording = null
-                                onDeleteRecording(rec)
-                            },
-                        )
-                    }
-                }
-            }
+            RecordingDeleteConfirmDialog(
+                recording = rec,
+                isMutating = uiState.isMutating,
+                onCancel = { confirmDeleteRecording = null },
+                onConfirm = {
+                    confirmDeleteRecording = null
+                    onDeleteRecording(rec)
+                },
+            )
         }
 
-        // Rename Dialog
         renameRecording?.let { rec ->
-            var text by remember(rec.recordingId) { mutableStateOf(rec.title) }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC000000)),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .width(520.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(VdrSuiteColors.SurfaceCardElevated)
-                        .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
-                        .padding(26.dp),
-                ) {
-                    Text("Aufnahme umbenennen", color = VdrSuiteColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        label = { Text("Neuer Name") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = VdrSuiteColors.TextPrimary,
-                            unfocusedTextColor = VdrSuiteColors.TextPrimary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvActionButton(
-                            label = "Speichern",
-                            primary = true,
-                            enabled = text.trim().isNotEmpty() && !uiState.isMutating,
-                            onClick = {
-                                renameRecording = null
-                                onRenameRecording(rec, text.trim())
-                            },
-                        )
-                        TvActionButton(label = "Abbrechen", onClick = { renameRecording = null })
-                    }
-                }
-            }
+            RecordingRenameDialog(
+                recording = rec,
+                isMutating = uiState.isMutating,
+                onDismiss = { renameRecording = null },
+                onConfirm = { newName ->
+                    renameRecording = null
+                    onRenameRecording(rec, newName)
+                },
+            )
         }
 
-        // Move to Folder Dialog
         moveRecording?.let { rec ->
-            var folder by remember(rec.recordingId) { mutableStateOf("") }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC000000)),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .width(520.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(VdrSuiteColors.SurfaceCardElevated)
-                        .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
-                        .padding(26.dp),
-                ) {
-                    Text("In Ordner verschieben", color = VdrSuiteColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = folder,
-                        onValueChange = { folder = it },
-                        label = { Text("Zielordner (z. B. Filme oder / für Hauptordner)") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = VdrSuiteColors.TextPrimary,
-                            unfocusedTextColor = VdrSuiteColors.TextPrimary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvActionButton(
-                            label = "Verschieben",
-                            primary = true,
-                            enabled = !uiState.isMutating,
-                            onClick = {
-                                moveRecording = null
-                                onMoveRecording(rec, folder.trim().ifBlank { "/" })
-                            },
-                        )
-                        TvActionButton(label = "Abbrechen", onClick = { moveRecording = null })
-                    }
-                }
-            }
+            RecordingMoveDialog(
+                recording = rec,
+                isMutating = uiState.isMutating,
+                onDismiss = { moveRecording = null },
+                onConfirm = { folder ->
+                    moveRecording = null
+                    onMoveRecording(rec, folder)
+                },
+            )
         }
 
-        // Floating Status Banner
         uiState.statusBanner?.let { banner ->
             Box(
                 modifier = Modifier
@@ -490,7 +237,378 @@ fun RecordingsScreen(
                     .border(1.dp, VdrSuiteColors.FocusAccent, RoundedCornerShape(12.dp))
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
-                Text(text = banner, color = VdrSuiteColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = banner,
+                    color = VdrSuiteColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingsHeader(
+    uiState: RecordingsUiState,
+    onNavigateUpFolder: () -> Unit,
+    onSwitchBackend: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = if (uiState.mode == RecordingBrowseMode.FOLDERS && uiState.breadcrumbs.isNotEmpty()) {
+                uiState.breadcrumbs.last().name
+            } else {
+                "Aufnahmen"
+            },
+            color = VdrSuiteColors.TextPrimary,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (uiState.mode == RecordingBrowseMode.FOLDERS && uiState.currentFolderId.isNotBlank()) {
+            TvActionButton(label = "← Zurück", onClick = onNavigateUpFolder)
+        }
+        if (uiState.backends.size > 1) {
+            TvActionButton(
+                label = uiState.activeBackend?.name ?: "Backend",
+                onClick = onSwitchBackend,
+            )
+        }
+        if (uiState.entriesState !is TvViewState.Content) {
+            TvActionButton(label = "Aktualisieren", onClick = onRefresh)
+        }
+    }
+}
+
+@Composable
+private fun RecordingsListPane(
+    uiState: RecordingsUiState,
+    onSelectSortTab: (RecordingSortTab) -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onFocusRecording: (RecordingItem) -> Unit,
+    onPlayRecording: (RecordingItem, Boolean) -> Unit,
+    onOpenContextMenu: (RecordingItem) -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 12.dp),
+        ) {
+            RecordingSortTab.entries.forEach { tab ->
+                TvActionButton(
+                    label = tab.label,
+                    primary = uiState.sortTab == tab,
+                    onClick = { onSelectSortTab(tab) },
+                    modifier = Modifier.onFocusChanged {
+                        if (it.isFocused && uiState.sortTab != tab) onSelectSortTab(tab)
+                    },
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when (val state = uiState.entriesState) {
+                is TvViewState.Content -> {
+                    val displayed = uiState.displayedEntries
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(
+                            items = displayed,
+                            key = { entry ->
+                                when (entry) {
+                                    is RecordingBrowseEntry.Folder -> "fld:${entry.folder.folderId}"
+                                    is RecordingBrowseEntry.Recording -> "rec:${entry.recording.recordingId}"
+                                }
+                            },
+                        ) { entry ->
+                            when (entry) {
+                                is RecordingBrowseEntry.Folder -> CleanFolderRow(
+                                    name = entry.folder.name,
+                                    count = entry.folder.recordingCount,
+                                    onClick = { onOpenFolder(entry.folder.folderId) },
+                                )
+
+                                is RecordingBrowseEntry.Recording -> {
+                                    val rec = entry.recording
+                                    val savedPos = uiState.savedPositionFor(rec.recordingId)
+                                    CleanRecordingRow(
+                                        recording = rec,
+                                        savedPositionSeconds = savedPos,
+                                        onFocused = { onFocusRecording(rec) },
+                                        onClick = { onPlayRecording(rec, false) },
+                                        onLongClick = { onOpenContextMenu(rec) },
+                                    )
+                                }
+                            }
+                        }
+                        if (uiState.hasMore) {
+                            item(key = "load-more-recordings") {
+                                Box(modifier = Modifier.padding(top = 12.dp)) {
+                                    TvActionButton(
+                                        label = if (uiState.isLoadingMore) "Lädt …" else "Weitere Aufnahmen laden",
+                                        enabled = !uiState.isLoadingMore,
+                                        onClick = onLoadMore,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    TvStatusCard(viewState = state, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingContextMenuDialog(
+    recording: RecordingItem,
+    onPlay: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(recording.recordingId) { runCatching { firstFocus.requestFocus() } }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .width(460.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(VdrSuiteColors.SurfaceCardElevated)
+                .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(26.dp),
+        ) {
+            Text(
+                text = recording.title,
+                color = VdrSuiteColors.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TvActionButton(
+                label = "▸  Abspielen",
+                primary = true,
+                onClick = onPlay,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(firstFocus),
+            )
+            TvActionButton(
+                label = "Umbenennen",
+                onClick = onRename,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TvActionButton(
+                label = "In Ordner verschieben",
+                onClick = onMove,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TvActionButton(
+                label = "🗑  Löschen",
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TvActionButton(
+                label = "Abbrechen",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordingDeleteConfirmDialog(
+    recording: RecordingItem,
+    isMutating: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(recording.recordingId) { runCatching { cancelFocus.requestFocus() } }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xDD000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .width(500.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(VdrSuiteColors.SurfaceCardElevated)
+                .border(1.5.dp, VdrSuiteColors.BorderError, RoundedCornerShape(20.dp))
+                .padding(28.dp),
+        ) {
+            Text(
+                text = "Aufnahme endgültig löschen?",
+                color = VdrSuiteColors.StatusError,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = recording.title,
+                color = VdrSuiteColors.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Diese Aktion kann nicht rückgängig gemacht werden.",
+                color = VdrSuiteColors.TextSecondary,
+                fontSize = 14.sp,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvActionButton(
+                    label = "Abbrechen",
+                    primary = true,
+                    onClick = onCancel,
+                    modifier = Modifier.focusRequester(cancelFocus),
+                )
+                TvActionButton(
+                    label = "Ja, endgültig löschen",
+                    enabled = !isMutating,
+                    onClick = onConfirm,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingRenameDialog(
+    recording: RecordingItem,
+    isMutating: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember(recording.recordingId) { mutableStateOf(recording.title) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .width(520.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(VdrSuiteColors.SurfaceCardElevated)
+                .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(26.dp),
+        ) {
+            Text(
+                text = "Aufnahme umbenennen",
+                color = VdrSuiteColors.TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Neuer Name") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = VdrSuiteColors.TextPrimary,
+                    unfocusedTextColor = VdrSuiteColors.TextPrimary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvActionButton(
+                    label = "Speichern",
+                    primary = true,
+                    enabled = text.trim().isNotEmpty() && !isMutating,
+                    onClick = { onConfirm(text.trim()) },
+                )
+                TvActionButton(label = "Abbrechen", onClick = onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingMoveDialog(
+    recording: RecordingItem,
+    isMutating: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var folder by remember(recording.recordingId) { mutableStateOf("") }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .width(520.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(VdrSuiteColors.SurfaceCardElevated)
+                .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(26.dp),
+        ) {
+            Text(
+                text = "In Ordner verschieben",
+                color = VdrSuiteColors.TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                value = folder,
+                onValueChange = { folder = it },
+                label = { Text("Zielordner (z. B. Filme oder / für Hauptordner)") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = VdrSuiteColors.TextPrimary,
+                    unfocusedTextColor = VdrSuiteColors.TextPrimary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvActionButton(
+                    label = "Verschieben",
+                    primary = true,
+                    enabled = !isMutating,
+                    onClick = { onConfirm(folder.trim().ifBlank { "/" }) },
+                )
+                TvActionButton(label = "Abbrechen", onClick = onDismiss)
             }
         }
     }
@@ -573,7 +691,6 @@ private fun CleanRecordingRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .focusable(interactionSource = interactionSource)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -635,7 +752,6 @@ private fun CleanRecordingPreviewPane(
             .clip(shape)
             .background(VdrSuiteColors.SurfaceCard),
     ) {
-        // Subtle cinematic fanart backdrop (like VDR-Suite Web Recording detail)
         if (fanartUrl != null) {
             VdrSuiteArtworkImage(
                 url = fanartUrl,

@@ -313,85 +313,102 @@ fun EpgGridView(
 
     // EPG Event Action Dialog (Create Timer / SearchTimer / Play Channel)
     actionDialogPair?.let { (ch, ev) ->
-        val primaryFocus = remember { FocusRequester() }
-        LaunchedEffect(ev.eventId, ev.startEpochSeconds) {
-            runCatching { primaryFocus.requestFocus() }
-        }
-        Box(
-            contentAlignment = Alignment.Center,
+        EpgEventActionDialog(
+            channel = ch,
+            event = ev,
+            onCreateTimer = {
+                actionDialogPair = null
+                onCreateTimer(ch, ev)
+            },
+            onCreateSearchTimer = {
+                actionDialogPair = null
+                onCreateSearchTimer(ch, ev)
+            },
+            onPlayChannel = {
+                actionDialogPair = null
+                onPlayChannel(ch)
+            },
+        )
+    }
+    }
+}
+
+@Composable
+private fun EpgEventActionDialog(
+    channel: ChannelIdentity,
+    event: EpgEventItem,
+    onCreateTimer: () -> Unit,
+    onCreateSearchTimer: () -> Unit,
+    onPlayChannel: () -> Unit,
+) {
+    val primaryFocus = remember { FocusRequester() }
+    LaunchedEffect(event.eventId, event.startEpochSeconds) {
+        runCatching { primaryFocus.requestFocus() }
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xCC000000)),
+                .width(560.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(VdrSuiteColors.SurfaceCardElevated)
+                .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(26.dp),
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .width(560.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(VdrSuiteColors.SurfaceCardElevated)
-                    .border(1.dp, VdrSuiteColors.BorderSubtle, RoundedCornerShape(20.dp))
-                    .padding(26.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ChannelLogoBadge(channelName = ch.name, size = 32.dp)
-                    Text(
-                        text = "${ch.name}  ·  ${formatGridTimeRange(ev.startEpochSeconds, ev.endEpochSeconds)}",
-                        color = VdrSuiteColors.FocusAccent,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                ChannelLogoBadge(channelName = channel.name, size = 32.dp)
                 Text(
-                    text = ev.title,
-                    color = VdrSuiteColors.TextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
+                    text = "${channel.name}  ·  ${formatGridTimeRange(event.startEpochSeconds, event.endEpochSeconds)}",
+                    color = VdrSuiteColors.FocusAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = event.title,
+                color = VdrSuiteColors.TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val desc = event.description.takeIf { it.isNotBlank() } ?: event.subtitle.takeIf { it.isNotBlank() }
+            if (desc != null) {
+                Text(
+                    text = desc,
+                    color = VdrSuiteColors.TextSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val desc = ev.description.takeIf { it.isNotBlank() } ?: ev.subtitle.takeIf { it.isNotBlank() }
-                if (desc != null) {
-                    Text(
-                        text = desc,
-                        color = VdrSuiteColors.TextSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvActionButton(
-                        label = "● Timer anlegen",
-                        primary = true,
-                        onClick = {
-                            actionDialogPair = null
-                            onCreateTimer(ch, ev)
-                        },
-                        modifier = Modifier.focusRequester(primaryFocus),
-                    )
-                    TvActionButton(
-                        label = "Suchtimer",
-                        onClick = {
-                            actionDialogPair = null
-                            onCreateSearchTimer(ch, ev)
-                        },
-                    )
-                    TvActionButton(
-                        label = "▸ Sender",
-                        onClick = {
-                            actionDialogPair = null
-                            onPlayChannel(ch)
-                        },
-                    )
-                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TvActionButton(
+                    label = "● Timer anlegen",
+                    primary = true,
+                    onClick = onCreateTimer,
+                    modifier = Modifier.focusRequester(primaryFocus),
+                )
+                TvActionButton(
+                    label = "Suchtimer",
+                    onClick = onCreateSearchTimer,
+                )
+                TvActionButton(
+                    label = "▸ Sender",
+                    onClick = onPlayChannel,
+                )
             }
         }
-    }
     }
 }
 

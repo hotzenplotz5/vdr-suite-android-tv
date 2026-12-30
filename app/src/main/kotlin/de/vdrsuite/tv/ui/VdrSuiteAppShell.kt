@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +68,8 @@ fun VdrSuiteAppShell(
     var activeDestination by rememberSaveable { mutableStateOf(TvDestination.HOME) }
     var showStartupVideo by rememberSaveable { mutableStateOf(true) }
     var homeAutoFocusNonce by rememberSaveable { mutableStateOf(0) }
+    var isRailFocused by remember { mutableStateOf(false) }
+    var focusRailNonce by remember { mutableIntStateOf(0) }
     val brandIcon = painterResource(id = R.drawable.vdr_suite_icon)
 
     // Warm up channels & recordings in background as soon as startup auto-auth succeeds
@@ -98,10 +102,19 @@ fun VdrSuiteAppShell(
         }
     }
 
-    // Back from any top-level screen returns cleanly to Home and focuses the first Home card
-    BackHandler(enabled = !showStartupVideo && !playbackState.isOverlayVisible && activeDestination != TvDestination.HOME) {
-        activeDestination = TvDestination.HOME
-        homeAutoFocusNonce++
+    // Back from content opens/focuses the Navigation Rail on the currently active section;
+    // Back while already in the Navigation Rail returns to Home (and Back on Home in the rail exits the app).
+    BackHandler(
+        enabled = !showStartupVideo &&
+            !playbackState.isOverlayVisible &&
+            (!isRailFocused || activeDestination != TvDestination.HOME),
+    ) {
+        if (!isRailFocused) {
+            focusRailNonce++
+        } else {
+            activeDestination = TvDestination.HOME
+            focusRailNonce++
+        }
     }
 
     val loadedChannels = (liveTvState.channelsState as? TvViewState.Content)?.data.orEmpty()
@@ -126,6 +139,8 @@ fun VdrSuiteAppShell(
                 brandIcon = brandIcon,
                 activeDestination = activeDestination,
                 authStatus = settingsState.authStatus,
+                focusActiveItemNonce = focusRailNonce,
+                onRailFocusChanged = { isRailFocused = it },
                 onSelectDestination = { destination ->
                     if (destination == TvDestination.SETTINGS) {
                         settingsViewModel.refreshLocalState()

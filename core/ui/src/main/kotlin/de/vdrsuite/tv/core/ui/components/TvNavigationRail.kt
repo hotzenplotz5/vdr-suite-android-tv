@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -31,13 +32,18 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -50,23 +56,39 @@ import de.vdrsuite.tv.core.ui.navigation.TvDestination
 import de.vdrsuite.tv.core.ui.theme.VdrSuiteColors
 
 /**
- * Native Android TV collapsible left Navigation Rail (Google TV / YouTube / MagentaTV style).
- * Collapses to a sleek 68dp icon rail when focus is in the content area, and smoothly expands
- * to 204dp with labels when the user navigates left into the rail.
+ * Native Android TV collapsible left Navigation Rail:
+ * - Collapses to a 72dp icon rail when focus is in the content area, and expands to 204dp
+ *   when focus enters the rail.
+ * - Entering the rail from content (via D-Pad Left or Back) always focuses the currently active
+ *   destination rather than a spatially arbitrary sibling item.
+ * - Moving Up/Down in the rail highlights items without auto-switching sections; pressing OK
+ *   explicitly activates the focused destination.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TvNavigationRail(
     brandIcon: Painter,
     activeDestination: TvDestination,
     authStatus: DeviceAuthStatus,
     onSelectDestination: (TvDestination) -> Unit,
+    focusActiveItemNonce: Int = 0,
+    onRailFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
+    val itemFocusRequesters = remember {
+        TvDestination.entries.associateWith { FocusRequester() }
+    }
     val railWidth by animateDpAsState(
         targetValue = if (railHasFocus) 204.dp else 72.dp,
         label = "railWidth",
     )
+
+    LaunchedEffect(focusActiveItemNonce) {
+        if (focusActiveItemNonce > 0) {
+            runCatching { itemFocusRequesters[activeDestination]?.requestFocus() }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
@@ -74,7 +96,17 @@ fun TvNavigationRail(
             .width(railWidth)
             .fillMaxHeight()
             .background(VdrSuiteColors.SurfaceRail)
-            .onFocusChanged { railHasFocus = it.hasFocus }
+            .onFocusChanged { state ->
+                val focused = state.hasFocus
+                if (railHasFocus != focused) {
+                    railHasFocus = focused
+                    onRailFocusChanged(focused)
+                }
+            }
+            .focusProperties {
+                enter = { itemFocusRequesters[activeDestination] ?: FocusRequester.Default }
+            }
+            .focusGroup()
             .padding(vertical = 24.dp, horizontal = 12.dp),
     ) {
         // Brand Mark
@@ -112,6 +144,7 @@ fun TvNavigationRail(
                     label = destination.label,
                     active = destination == activeDestination,
                     expanded = railHasFocus,
+                    focusRequester = itemFocusRequesters.getValue(destination),
                     onClick = { onSelectDestination(destination) },
                 )
             }
@@ -157,6 +190,7 @@ private fun RailDestinationItem(
     label: String,
     active: Boolean,
     expanded: Boolean,
+    focusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -188,7 +222,7 @@ private fun RailDestinationItem(
                     Modifier
                 },
             )
-            .onFocusChanged { if (it.isFocused && !active) onClick() }
+            .focusRequester(focusRequester)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

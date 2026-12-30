@@ -410,68 +410,15 @@ fun VdrSuitePlayerOverlay(
 
         // Quick Channel Drawer over Live Video (Menu key)
         if (isLiveMode && quickChannelsVisible && uiState.liveChannels.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(340.dp)
-                    .fillMaxHeight()
-                    .background(Color(0xE0080E18))
-                    .padding(horizontal = 18.dp, vertical = 22.dp),
-            ) {
-                Text(
-                    text = "Sender",
-                    color = VdrSuiteColors.TextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                )
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    items(uiState.liveChannels, key = { "${it.backendId}:${it.channelId}" }) { ch ->
-                        val interaction = remember { MutableInteractionSource() }
-                        val focused by interaction.collectIsFocusedAsState()
-                        val isCurrent = ch.channelId == uiState.liveCurrentChannel?.channelId
-                        val rowShape = RoundedCornerShape(10.dp)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(rowShape)
-                                .background(
-                                    when {
-                                        focused -> VdrSuiteColors.FocusGlow
-                                        isCurrent -> VdrSuiteColors.SurfaceCardElevated
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .clickable(interactionSource = interaction, indication = null) {
-                                    quickChannelsVisible = false
-                                    onPickLiveChannel(ch)
-                                }
-                                .focusable(interactionSource = interaction)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = ch.channelNumber.toString(),
-                                color = if (focused) VdrSuiteColors.PrimaryStart else VdrSuiteColors.TextMuted,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(40.dp),
-                            )
-                            Text(
-                                text = ch.name,
-                                color = if (focused) VdrSuiteColors.BackdropBase else VdrSuiteColors.TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+            PlayerQuickChannelDrawer(
+                channels = uiState.liveChannels,
+                currentChannelId = uiState.liveCurrentChannel?.channelId,
+                onPickChannel = { ch ->
+                    quickChannelsVisible = false
+                    onPickLiveChannel(ch)
+                },
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
         }
 
         // Live-TV Zap & Mini-EPG Bottom Banner
@@ -511,165 +458,256 @@ fun VdrSuitePlayerOverlay(
 
         // Bottom HUD for Recordings (Title, Trickplay thumbnail, Seek bar with Marks, Navigable Controls)
         if (hudVisible && !isLiveMode && uiState.activeSession != null) {
-            val session = uiState.activeSession
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE020814))),
-                    )
-                    .padding(horizontal = 40.dp, vertical = 24.dp),
-            ) {
-                // Optional Trickplay 10s JPEG preview
-                uiState.trickplayJpeg?.let { jpegBytes ->
-                    val bitmap = remember(jpegBytes) {
-                        BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                    }
-                    if (bitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .padding(bottom = 12.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(2.dp, VdrSuiteColors.FocusGlow, RoundedCornerShape(10.dp)),
-                        ) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Trickplay Vorschau",
-                                modifier = Modifier
-                                    .width(220.dp)
-                                    .height(124.dp),
-                            )
-                        }
-                    }
-                }
+            RecordingBottomHud(
+                session = uiState.activeSession,
+                uiState = uiState,
+                playPauseButtonFocus = playPauseButtonFocus,
+                onTogglePlayPause = onTogglePlayPause,
+                onSeekBySeconds = onSeekBySeconds,
+                onJumpMark = onJumpMark,
+                onSelectSubtitle = onSelectSubtitle,
+                onStop = onStop,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
 
+@Composable
+private fun PlayerQuickChannelDrawer(
+    channels: List<ChannelIdentity>,
+    currentChannelId: String?,
+    onPickChannel: (ChannelIdentity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(340.dp)
+            .fillMaxHeight()
+            .background(Color(0xE0080E18))
+            .padding(horizontal = 18.dp, vertical = 22.dp),
+    ) {
+        Text(
+            text = "Sender",
+            color = VdrSuiteColors.TextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+        )
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(channels, key = { "${it.backendId}:${it.channelId}" }) { ch ->
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val isCurrent = ch.channelId == currentChannelId
+                val rowShape = RoundedCornerShape(10.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(
+                            when {
+                                focused -> VdrSuiteColors.FocusGlow
+                                isCurrent -> VdrSuiteColors.SurfaceCardElevated
+                                else -> Color.Transparent
+                            },
+                        )
+                        .clickable(interactionSource = interaction, indication = null) {
+                            onPickChannel(ch)
+                        }
+                        .focusable(interactionSource = interaction)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = session.title,
-                            color = VdrSuiteColors.TextPrimary,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (session.subtitle.isNotBlank()) {
-                            Text(
-                                text = session.subtitle,
-                                color = VdrSuiteColors.TextSecondary,
-                                fontSize = 14.sp,
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        uiState.videoQualityBadge?.let { QualityPill(text = it) }
-                        uiState.audioQualityBadge?.let { QualityPill(text = it) }
-                    }
-                }
-
-                if (session is ActiveMediaSession.Recording) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val progressFraction = if (uiState.durationMs > 0L) {
-                        (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0x44FFFFFF)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressFraction)
-                                .height(6.dp)
-                                .background(VdrSuiteColors.FocusGlow),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = formatDuration(uiState.positionMs / 1000L),
-                            color = VdrSuiteColors.TextSecondary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                        )
-                        if (uiState.recordingMarksMs.isNotEmpty()) {
-                            Text(
-                                text = "${uiState.recordingMarksMs.size} Sprungmarken",
-                                color = VdrSuiteColors.FocusAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        Text(
-                            text = formatDuration(uiState.durationMs / 1000L),
-                            color = VdrSuiteColors.TextSecondary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (session is ActiveMediaSession.Recording) {
-                        if (uiState.recordingMarksMs.isNotEmpty()) {
-                            TvActionButton(label = "⏮ Marke", onClick = { onJumpMark(-1) })
-                        }
-                        TvActionButton(label = "-5m", onClick = { onSeekBySeconds(-300) })
-                        TvActionButton(label = "-1m", onClick = { onSeekBySeconds(-60) })
-                        TvActionButton(label = "-30s", onClick = { onSeekBySeconds(-30) })
-                    }
-                    TvActionButton(
-                        label = if (uiState.isPlaying) "❚❚ Pause" else "▸ Play",
-                        primary = true,
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier.focusRequester(playPauseButtonFocus),
+                    Text(
+                        text = ch.channelNumber.toString(),
+                        color = if (focused) VdrSuiteColors.PrimaryStart else VdrSuiteColors.TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(40.dp),
                     )
-                    if (session is ActiveMediaSession.Recording) {
-                        TvActionButton(label = "+30s", onClick = { onSeekBySeconds(30) })
-                        TvActionButton(label = "+1m", onClick = { onSeekBySeconds(60) })
-                        TvActionButton(label = "+5m", onClick = { onSeekBySeconds(300) })
-                        if (uiState.recordingMarksMs.isNotEmpty()) {
-                            TvActionButton(label = "Marke ⏭", onClick = { onJumpMark(+1) })
-                        }
-
-                        val subTracks = uiState.tracks?.subtitleTracks.orEmpty().filter { it.selectable }
-                        if (subTracks.isNotEmpty()) {
-                            TvActionButton(
-                                label = if (uiState.activeSubtitleTrackId == "off") {
-                                    "UT: Aus"
-                                } else {
-                                    "UT: ${uiState.activeSubtitleTrackId}"
-                                },
-                                onClick = {
-                                    val nextTrack = if (uiState.activeSubtitleTrackId == "off") {
-                                        subTracks.first()
-                                    } else {
-                                        val idx = subTracks.indexOfFirst { it.id == uiState.activeSubtitleTrackId }
-                                        subTracks.getOrNull(idx + 1)
-                                    }
-                                    if (nextTrack == null) {
-                                        onSelectSubtitle("off", false)
-                                    } else {
-                                        onSelectSubtitle(nextTrack.id, nextTrack.supportsBitmapPng)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    TvActionButton(label = "■ Stopp", onClick = onStop)
+                    Text(
+                        text = ch.name,
+                        color = if (focused) VdrSuiteColors.BackdropBase else VdrSuiteColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecordingBottomHud(
+    session: ActiveMediaSession,
+    uiState: PlaybackUiState,
+    playPauseButtonFocus: FocusRequester,
+    onTogglePlayPause: () -> Unit,
+    onSeekBySeconds: (Int) -> Unit,
+    onJumpMark: (Int) -> Unit,
+    onSelectSubtitle: (trackId: String, preferBitmapPng: Boolean) -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE020814))),
+            )
+            .padding(horizontal = 40.dp, vertical = 24.dp),
+    ) {
+        uiState.trickplayJpeg?.let { jpegBytes ->
+            val bitmap = remember(jpegBytes) {
+                BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+            }
+            if (bitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(2.dp, VdrSuiteColors.FocusGlow, RoundedCornerShape(10.dp)),
+                ) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Trickplay Vorschau",
+                        modifier = Modifier
+                            .width(220.dp)
+                            .height(124.dp),
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = session.title,
+                    color = VdrSuiteColors.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (session.subtitle.isNotBlank()) {
+                    Text(
+                        text = session.subtitle,
+                        color = VdrSuiteColors.TextSecondary,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                uiState.videoQualityBadge?.let { QualityPill(text = it) }
+                uiState.audioQualityBadge?.let { QualityPill(text = it) }
+            }
+        }
+
+        if (session is ActiveMediaSession.Recording) {
+            Spacer(modifier = Modifier.height(12.dp))
+            val progressFraction = if (uiState.durationMs > 0L) {
+                (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0x44FFFFFF)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction)
+                        .height(6.dp)
+                        .background(VdrSuiteColors.FocusGlow),
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = formatDuration(uiState.positionMs / 1000L),
+                    color = VdrSuiteColors.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                )
+                if (uiState.recordingMarksMs.isNotEmpty()) {
+                    Text(
+                        text = "${uiState.recordingMarksMs.size} Sprungmarken",
+                        color = VdrSuiteColors.FocusAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Text(
+                    text = formatDuration(uiState.durationMs / 1000L),
+                    color = VdrSuiteColors.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session is ActiveMediaSession.Recording) {
+                if (uiState.recordingMarksMs.isNotEmpty()) {
+                    TvActionButton(label = "⏮ Marke", onClick = { onJumpMark(-1) })
+                }
+                TvActionButton(label = "-5m", onClick = { onSeekBySeconds(-300) })
+                TvActionButton(label = "-1m", onClick = { onSeekBySeconds(-60) })
+                TvActionButton(label = "-30s", onClick = { onSeekBySeconds(-30) })
+            }
+            TvActionButton(
+                label = if (uiState.isPlaying) "❚❚ Pause" else "▸ Play",
+                primary = true,
+                onClick = onTogglePlayPause,
+                modifier = Modifier.focusRequester(playPauseButtonFocus),
+            )
+            if (session is ActiveMediaSession.Recording) {
+                TvActionButton(label = "+30s", onClick = { onSeekBySeconds(30) })
+                TvActionButton(label = "+1m", onClick = { onSeekBySeconds(60) })
+                TvActionButton(label = "+5m", onClick = { onSeekBySeconds(300) })
+                if (uiState.recordingMarksMs.isNotEmpty()) {
+                    TvActionButton(label = "Marke ⏭", onClick = { onJumpMark(+1) })
+                }
+
+                val subTracks = uiState.tracks?.subtitleTracks.orEmpty().filter { it.selectable }
+                if (subTracks.isNotEmpty()) {
+                    TvActionButton(
+                        label = if (uiState.activeSubtitleTrackId == "off") {
+                            "UT: Aus"
+                        } else {
+                            "UT: ${uiState.activeSubtitleTrackId}"
+                        },
+                        onClick = {
+                            val nextTrack = if (uiState.activeSubtitleTrackId == "off") {
+                                subTracks.first()
+                            } else {
+                                val idx = subTracks.indexOfFirst { it.id == uiState.activeSubtitleTrackId }
+                                subTracks.getOrNull(idx + 1)
+                            }
+                            if (nextTrack == null) {
+                                onSelectSubtitle("off", false)
+                            } else {
+                                onSelectSubtitle(nextTrack.id, nextTrack.supportsBitmapPng)
+                            }
+                        },
+                    )
+                }
+            }
+            TvActionButton(label = "■ Stopp", onClick = onStop)
         }
     }
 }

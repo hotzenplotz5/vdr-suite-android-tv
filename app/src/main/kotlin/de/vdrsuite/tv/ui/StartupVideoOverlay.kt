@@ -137,7 +137,7 @@ fun StartupVideoOverlay(
                 .clip(RoundedCornerShape(24.dp)),
         ) {
             Image(
-                painter = painterResource(id = R.drawable.vdr_suite_tv_banner),
+                painter = painterResource(id = R.drawable.vdr_suite_startup_banner),
                 contentDescription = "VDR-Suite",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

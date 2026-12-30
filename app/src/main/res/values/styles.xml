@@ -7,4 +7,5 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
     <color name="vdr_suite_backdrop">#030916</color>
+    <color name="ic_launcher_background">#090F18</color>
 </resources>
