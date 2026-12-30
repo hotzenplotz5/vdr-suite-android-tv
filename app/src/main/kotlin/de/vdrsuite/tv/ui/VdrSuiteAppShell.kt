@@ -72,16 +72,18 @@ fun VdrSuiteAppShell(
     var focusRailNonce by remember { mutableIntStateOf(0) }
     val brandIcon = painterResource(id = R.drawable.vdr_suite_icon)
 
-    // Warm up channels & recordings in background as soon as startup auto-auth succeeds
+    // Warm up channels, recordings & timers in background as soon as auth succeeds
     LaunchedEffect(settingsState.authStatus) {
         if (settingsState.authStatus is DeviceAuthStatus.Verified) {
             liveTvViewModel.ensureLoaded()
             recordingsViewModel.ensureLoaded()
+            timersViewModel.ensureLoaded()
         }
     }
 
-    // Auto-load Live-TV, EPG Grid, Recordings or Timers when entering those destinations
-    LaunchedEffect(activeDestination) {
+    // Auto-load Live-TV, EPG Grid, Recordings or Timers when entering those destinations (only when paired)
+    LaunchedEffect(activeDestination, settingsState.authStatus) {
+        if (settingsState.authStatus is DeviceAuthStatus.NotPaired) return@LaunchedEffect
         when (activeDestination) {
             TvDestination.LIVE -> liveTvViewModel.ensureLoaded()
             TvDestination.EPG -> {

@@ -71,7 +71,15 @@ class TimersViewModel @Inject constructor(
     private var bannerJob: Job? = null
 
     fun ensureLoaded() {
-        if (_uiState.value.nativeTimersState is TvViewState.Offline && loadJob?.isActive != true) {
+        val nativeState = _uiState.value.nativeTimersState
+        val searchState = _uiState.value.searchTimersState
+        val shouldLoad = nativeState is TvViewState.Offline ||
+            nativeState is TvViewState.Error ||
+            nativeState is TvViewState.MissingGrant ||
+            searchState is TvViewState.Offline ||
+            searchState is TvViewState.Error ||
+            searchState is TvViewState.MissingGrant
+        if (shouldLoad && loadJob?.isActive != true) {
             loadAll()
         }
     }

@@ -97,7 +97,11 @@ class RecordingsViewModel @Inject constructor(
     private var bannerJob: Job? = null
 
     fun ensureLoaded() {
-        if (_uiState.value.entriesState is TvViewState.Offline && loadJob?.isActive != true) {
+        val state = _uiState.value.entriesState
+        val shouldLoad = state is TvViewState.Offline ||
+            state is TvViewState.Error ||
+            state is TvViewState.MissingGrant
+        if (shouldLoad && loadJob?.isActive != true) {
             loadInitial()
         }
     }
