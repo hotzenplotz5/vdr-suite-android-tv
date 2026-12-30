@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -365,16 +366,43 @@ class RecordingsRepositoryImpl @Inject constructor(
         body: PublicRecordingActionRequestDto,
     ): ApiResult<Unit> {
         val auth = readAuthHeader() ?: return missingCredentialFailure()
-        val url = "${baseUrl.normalizedUrl}/api/v1/recordings/actions/execute"
-        val response = try {
-            api.executeRecordingAction(url = url, deviceAuthorization = auth, body = body)
+        val validation = try {
+            api.validateRecordingAction(
+                "${baseUrl.normalizedUrl}/api/v1/recordings/actions/validate", auth, body,
+            )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
         }
-        if (!response.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()),
+        if (!validation.isSuccessful) {
+            return ApiResult.Failure(PublicV1ErrorMapper.mapHttpError(validation.code(), validation.errorBody()?.string()))
+        }
+        val preview = validation.body()
+        val etag = validation.headers()["ETag"]?.takeIf { it.isStrongEntityTag() }
+        if (preview == null || !preview.valid || preview.backendId != body.backendId ||
+            preview.recordingId != body.recordingId || etag == null
+        ) {
+            return ApiResult.Failure(ApiError.ContractViolation("Aufnahmeaktion nicht validiert oder ETag fehlt."))
+        }
+        val response = try {
+            api.executeRecordingAction(
+                "${baseUrl.normalizedUrl}/api/v1/recordings/actions/execute", auth, etag, body,
             )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            return ApiResult.Failure(ApiError.ContractViolation(
+                "Aufnahmeaktion unklar. Bitte Liste prüfen, nicht erneut auslösen. " +
+                    PublicV1ErrorMapper.mapThrowable(t).userMessage,
+            ))
+        }
+        if (!response.isSuccessful) {
+            return ApiResult.Failure(PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()))
+        }
+        val result = response.body()
+        if (result == null || !result.success || !result.executed || !result.readbackVerified ||
+            result.action != body.action || result.backendId != body.backendId || result.recordingId != body.recordingId
+        ) {
+            return ApiResult.Failure(ApiError.ContractViolation("Aufnahmeaktion nicht bestätigt. Bitte Liste prüfen, nicht erneut auslösen."))
         }
         return ApiResult.Success(Unit)
     }

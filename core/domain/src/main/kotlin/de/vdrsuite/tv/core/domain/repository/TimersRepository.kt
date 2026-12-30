@@ -9,6 +9,7 @@ import de.vdrsuite.tv.core.domain.model.SearchTimerCreateRequest
 import de.vdrsuite.tv.core.domain.model.SearchTimerItem
 import de.vdrsuite.tv.core.domain.model.SearchTimerUpdateRequest
 import de.vdrsuite.tv.core.domain.model.ServerBaseUrl
+import de.vdrsuite.tv.core.domain.model.TimerOperationOutcome
 
 interface TimersRepository {
     suspend fun listNativeTimers(
@@ -26,7 +27,7 @@ interface TimersRepository {
         backendId: String,
         channelId: String,
         event: EpgEventItem,
-    ): ApiResult<Unit>
+    ): ApiResult<TimerOperationOutcome>
 
     suspend fun updateNativeTimer(
         baseUrl: ServerBaseUrl,
@@ -47,23 +48,23 @@ interface TimersRepository {
     suspend fun createSearchTimer(
         baseUrl: ServerBaseUrl,
         request: SearchTimerCreateRequest,
-    ): ApiResult<Unit>
+    ): ApiResult<TimerOperationOutcome>
 
     suspend fun setSearchTimerActive(
         baseUrl: ServerBaseUrl,
         backendId: String,
         searchTimerId: String,
         active: Boolean,
-    ): ApiResult<Unit>
+    ): ApiResult<TimerOperationOutcome>
 
     suspend fun updateSearchTimer(
         baseUrl: ServerBaseUrl,
         request: SearchTimerUpdateRequest,
-    ): ApiResult<Unit>
+    ): ApiResult<TimerOperationOutcome>
 
     suspend fun deleteSearchTimer(
         baseUrl: ServerBaseUrl,
         backendId: String,
         searchTimerId: String,
-    ): ApiResult<Unit>
+    ): ApiResult<TimerOperationOutcome>
 }

@@ -220,8 +220,7 @@ class TimersViewModel @Inject constructor(
             when (val res = timersRepository.setSearchTimerActive(baseUrl, searchTimer.backendId, searchTimer.searchTimerId, nextActive)) {
                 is ApiResult.Failure -> showBanner("Fehler: ${res.error.userMessage}")
                 is ApiResult.Success -> {
-                    showBanner(if (nextActive) "Suchtimer aktiviert" else "Suchtimer deaktiviert")
-                    delay(350L)
+                    showBanner(res.value.message(if (nextActive) "Suchtimer aktiviert" else "Suchtimer deaktiviert"))
                     refreshListsForBackend(baseUrl, searchTimer.backendId)
                 }
             }
@@ -236,8 +235,7 @@ class TimersViewModel @Inject constructor(
             when (val res = timersRepository.updateSearchTimer(baseUrl, request)) {
                 is ApiResult.Failure -> showBanner("Fehler: ${res.error.userMessage}")
                 is ApiResult.Success -> {
-                    showBanner("Suchtimer aktualisiert")
-                    delay(350L)
+                    showBanner(res.value.message("Suchtimer aktualisiert"))
                     refreshListsForBackend(baseUrl, request.backendId)
                 }
             }
@@ -252,8 +250,7 @@ class TimersViewModel @Inject constructor(
             when (val res = timersRepository.createSearchTimer(baseUrl, request)) {
                 is ApiResult.Failure -> showBanner("Suchtimer-Fehler: ${res.error.userMessage}")
                 is ApiResult.Success -> {
-                    showBanner("Suchtimer '${request.query}' angelegt")
-                    delay(400L)
+                    showBanner(res.value.message("Suchtimer '${request.query}' angelegt"))
                     refreshListsForBackend(baseUrl, request.backendId)
                 }
             }
@@ -268,8 +265,7 @@ class TimersViewModel @Inject constructor(
             when (val res = timersRepository.deleteSearchTimer(baseUrl, searchTimer.backendId, searchTimer.searchTimerId)) {
                 is ApiResult.Failure -> showBanner("Löschen fehlgeschlagen: ${res.error.userMessage}")
                 is ApiResult.Success -> {
-                    showBanner("Suchtimer gelöscht")
-                    delay(350L)
+                    showBanner(res.value.message("Suchtimer gelöscht"))
                     refreshListsForBackend(baseUrl, searchTimer.backendId)
                 }
             }
@@ -290,7 +286,7 @@ class TimersViewModel @Inject constructor(
             when (val res = timersRepository.createTimerFromEpg(baseUrl, channel.backendId, channel.channelId, event)) {
                 is ApiResult.Failure -> showBanner("Timer-Fehler: ${res.error.userMessage}")
                 is ApiResult.Success -> {
-                    showBanner("Timer angelegt: ${event.title}")
+                    showBanner(res.value.message("Timer angelegt: ${event.title}"))
                     refreshListsForBackend(baseUrl, channel.backendId)
                 }
             }

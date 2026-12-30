@@ -6,7 +6,7 @@ Diese Roadmap ergänzt die vorhandenen A0–A6 in [Hardware-Abnahme](docs/hardwa
 | Phase | Aufgabe | Status |
 | --- | --- | --- |
 | ATV.0 | Statische Bestandsaufnahme und Abgleich Public API v1 (Server 9229bd29, 128 Pfade) | DONE (Source) |
-| ATV.1 | Timer-/Suchtimer-Ergebnisse, keine blinden Mutations-Fallbacks, Recording Validate/ETag/Execute | IN PROGRESS |
+| ATV.1 | Timer-/Suchtimer-Ergebnisse, keine blinden Mutations-Fallbacks, Recording Validate/ETag/Execute | SOURCE IMPLEMENTED – CI/HW OPEN |
 | ATV.2 | Device-SSE und Operation-Events mit initialem Readback / Reconnect | OPEN |
 | ATV.3 | Playback-Lifecycle, Session-/Tunerfreigabe bei Back/Standby/Netzfehler | OPEN |
 | ATV.4 | Reale Recording-Abnahme: Resume, Seeking, Untertitel, Schnittmarken, Trickplay | OPEN |
@@ -34,3 +34,5 @@ Diese Roadmap ergänzt die vorhandenen A0–A6 in [Hardware-Abnahme](docs/hardwa
 Bestehende native Kotlin-/Compose-/Media3-Architektur beibehalten, Public API v1 als einzige Server-Schnittstelle nutzen. Keine zusätzlichen Berechtigungen oder privaten Serverrouten. SSE vor Polling; kein zweiter Status-Owner. Keine Neuinstallation oder Server-Build ohne Bedarf. Source, CI und Hardware-Evidenz getrennt erfassen. Änderungen zunächst auf `work/atv-development`, zur Übernahme mit Werner abstimmen.
 
 Verträge: [VDR-Suite Public API v1](https://github.com/hotzenplotz5/vdr-suite/tree/9229bd294ca77e200b9cd4b8817e3618998e5a9b/api).
+
+ATV.1: nullable/unknown outcomes remain unconfirmed; one canonical operation read (no polling). Further updates via ATV.2. Focused MockWebServer tests added; hosted CI on the development branch is the first execution evidence.

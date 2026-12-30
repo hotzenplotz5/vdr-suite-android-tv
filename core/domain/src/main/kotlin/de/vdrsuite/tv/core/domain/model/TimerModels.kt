@@ -107,3 +107,16 @@ data class SearchTimerUpdateRequest(
     val compareSummary: Boolean? = null,
     val avoidRepeats: Boolean? = null,
 )
+
+
+/** Server outcome of an admitted durable timer operation. */
+data class TimerOperationOutcome(val operationId: String, val state: String) {
+    fun message(confirmedMessage: String): String = when (state) {
+        "succeeded" -> confirmedMessage
+        "accepted", "queued", "dispatching", "executed_unverified" ->
+            "Auftrag angenommen – Ausführung noch nicht bestätigt ($operationId)."
+        "rejected", "conflict", "failed_before_dispatch", "failed_verified", "cancelled" ->
+            "Auftrag nicht erfolgreich: $state ($operationId)."
+        else -> "Auftragsergebnis unklar ($operationId). Bitte Status prüfen, nicht erneut auslösen."
+    }
+}

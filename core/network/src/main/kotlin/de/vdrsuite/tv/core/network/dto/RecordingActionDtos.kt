@@ -12,3 +12,17 @@ data class PublicRecordingActionRequestDto(
     val dryRun: Boolean = false,
     val confirmDelete: Boolean? = null,
 )
+
+
+@Serializable
+data class RecordingActionValidationDto(val valid: Boolean, val backendId: String, val recordingId: String)
+
+@Serializable
+data class RecordingActionResultDto(
+    val success: Boolean,
+    val executed: Boolean,
+    val readbackVerified: Boolean = false,
+    val action: String? = null,
+    val backendId: String? = null,
+    val recordingId: String? = null,
+)

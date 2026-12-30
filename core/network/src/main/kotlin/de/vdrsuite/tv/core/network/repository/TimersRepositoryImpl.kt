@@ -27,9 +27,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import de.vdrsuite.tv.core.domain.model.TimerOperationOutcome
+import de.vdrsuite.tv.core.network.dto.DurableOperationDto
+import de.vdrsuite.tv.core.network.dto.NativeTimerActionResultDto
+import kotlinx.coroutines.CancellationException
+import retrofit2.Response
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -92,14 +94,9 @@ class TimersRepositoryImpl @Inject constructor(
                 ),
             )
         } catch (t: Throwable) {
-            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+            return uncertainMutation(t)
         }
-        if (!response.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()),
-            )
-        }
-        return ApiResult.Success(Unit)
+        return nativeActionResult(response)
     }
 
     override suspend fun createTimerFromEpg(
@@ -107,64 +104,43 @@ class TimersRepositoryImpl @Inject constructor(
         backendId: String,
         channelId: String,
         event: EpgEventItem,
-    ): ApiResult<Unit> {
+    ): ApiResult<TimerOperationOutcome> {
         val authHeader = when (val h = deviceVault.requireAuthHeader()) {
             is ApiResult.Success -> h.value
             is ApiResult.Failure -> return h
         }
-
-        // Preferred Public API v1 contract: fetch EPG event ETag -> POST /api/v1/epg/timer-intents
         val eventId = event.eventId?.takeIf { it.isNotBlank() }
-        if (eventId != null) {
-            val detailUrl = "${baseUrl.normalizedUrl}/api/v1/epg/event"
-            val detailResp = runCatching {
-                api.getEpgEvent(
-                    url = detailUrl,
-                    deviceAuthorization = authHeader,
-                    backendId = backendId,
-                    channelId = channelId,
-                    eventId = eventId,
-                )
-            }.getOrNull()
-            val etag = detailResp?.headers()?.get("ETag")?.takeIf { it.isNotBlank() }
-            if (detailResp?.isSuccessful == true && etag != null) {
-                val intentUrl = "${baseUrl.normalizedUrl}/api/v1/epg/timer-intents"
-                val intentResp = runCatching {
-                    api.createEpgTimerIntent(
-                        url = intentUrl,
-                        deviceAuthorization = authHeader,
-                        ifMatch = etag,
-                        idempotencyKey = "atv-epg-timer-${UUID.randomUUID()}",
-                        body = EpgTimerIntentCreateDto(
-                            backendId = backendId,
-                            channelId = channelId,
-                            eventId = eventId,
-                        ),
-                    )
-                }.getOrNull()
-                if (intentResp != null && intentResp.isSuccessful) {
-                    return ApiResult.Success(Unit)
-                }
-            }
-        }
-
-        // Direct VDR fallback with 5 min pre-margin and 10 min post-margin
-        val startMs = (event.startEpochSeconds - 300L).coerceAtLeast(0L) * 1000L
-        val endMs = (event.endEpochSeconds + 600L).coerceAtLeast(event.startEpochSeconds) * 1000L
-        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val hhmmFmt = SimpleDateFormat("HHmm", Locale.US)
-        return createNativeTimer(
-            baseUrl = baseUrl,
-            request = NativeTimerCreateRequest(
+            ?: return ApiResult.Failure(ApiError.ContractViolation("EPG-Ereignis-ID fehlt. Bitte EPG neu laden."))
+        val detail = try {
+            api.getEpgEvent(
+                url = "${baseUrl.normalizedUrl}/api/v1/epg/event",
+                deviceAuthorization = authHeader,
                 backendId = backendId,
                 channelId = channelId,
-                title = event.title.ifBlank { "Aufnahme" },
-                day = dayFmt.format(Date(startMs)),
-                weekdays = "-------",
-                startHhmm = hhmmFmt.format(Date(startMs)).toIntOrNull() ?: 2000,
-                stopHhmm = hhmmFmt.format(Date(endMs)).toIntOrNull() ?: 2100,
-            ),
-        )
+                eventId = eventId,
+            )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+        }
+        if (!detail.isSuccessful) {
+            return ApiResult.Failure(PublicV1ErrorMapper.mapHttpError(detail.code(), detail.errorBody()?.string()))
+        }
+        val etag = detail.headers()["ETag"]?.takeIf { it.isStrongEntityTag() }
+            ?: return ApiResult.Failure(ApiError.ContractViolation("EPG-ETag fehlt oder ist ungültig."))
+        // One intent only. A timeout, denial or conflict must never cause a direct CREATE.
+        val response = try {
+            api.createEpgTimerIntent(
+                url = "${baseUrl.normalizedUrl}/api/v1/epg/timer-intents",
+                deviceAuthorization = authHeader,
+                ifMatch = etag,
+                idempotencyKey = "atv-epg-timer-${UUID.randomUUID()}",
+                body = EpgTimerIntentCreateDto(backendId, channelId, eventId),
+            )
+        } catch (t: Throwable) {
+            return uncertainMutation(t)
+        }
+        return readAdmittedOperation(baseUrl, backendId, authHeader, response)
     }
 
     override suspend fun updateNativeTimer(
@@ -197,14 +173,9 @@ class TimersRepositoryImpl @Inject constructor(
                 ),
             )
         } catch (t: Throwable) {
-            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+            return uncertainMutation(t)
         }
-        if (!response.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()),
-            )
-        }
-        return ApiResult.Success(Unit)
+        return nativeActionResult(response)
     }
 
     override suspend fun deleteNativeTimer(
@@ -225,14 +196,9 @@ class TimersRepositoryImpl @Inject constructor(
                 body = NativeTimerDirectDeleteDto(backendId = backendId, timerId = timerId),
             )
         } catch (t: Throwable) {
-            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+            return uncertainMutation(t)
         }
-        if (!response.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()),
-            )
-        }
-        return ApiResult.Success(Unit)
+        return nativeActionResult(response)
     }
 
     override suspend fun listSearchTimers(
@@ -266,7 +232,7 @@ class TimersRepositoryImpl @Inject constructor(
     override suspend fun createSearchTimer(
         baseUrl: ServerBaseUrl,
         request: SearchTimerCreateRequest,
-    ): ApiResult<Unit> {
+    ): ApiResult<TimerOperationOutcome> {
         val authHeader = when (val h = deviceVault.requireAuthHeader()) {
             is ApiResult.Success -> h.value
             is ApiResult.Failure -> return h
@@ -296,14 +262,9 @@ class TimersRepositoryImpl @Inject constructor(
                 ),
             )
         } catch (t: Throwable) {
-            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+            return uncertainMutation(t)
         }
-        if (!response.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()),
-            )
-        }
-        return ApiResult.Success(Unit)
+        return readAdmittedOperation(baseUrl, request.backendId, authHeader, response)
     }
 
     override suspend fun setSearchTimerActive(
@@ -311,7 +272,7 @@ class TimersRepositoryImpl @Inject constructor(
         backendId: String,
         searchTimerId: String,
         active: Boolean,
-    ): ApiResult<Unit> = mutateSearchTimerWithFreshEtag(
+    ): ApiResult<TimerOperationOutcome> = mutateSearchTimerWithFreshEtag(
         baseUrl = baseUrl,
         backendId = backendId,
         searchTimerId = searchTimerId,
@@ -324,7 +285,7 @@ class TimersRepositoryImpl @Inject constructor(
     override suspend fun updateSearchTimer(
         baseUrl: ServerBaseUrl,
         request: SearchTimerUpdateRequest,
-    ): ApiResult<Unit> = mutateSearchTimerWithFreshEtag(
+    ): ApiResult<TimerOperationOutcome> = mutateSearchTimerWithFreshEtag(
         baseUrl = baseUrl,
         backendId = request.backendId,
         searchTimerId = request.searchTimerId,
@@ -349,7 +310,7 @@ class TimersRepositoryImpl @Inject constructor(
         baseUrl: ServerBaseUrl,
         backendId: String,
         searchTimerId: String,
-    ): ApiResult<Unit> = mutateSearchTimerWithFreshEtag(
+    ): ApiResult<TimerOperationOutcome> = mutateSearchTimerWithFreshEtag(
         baseUrl = baseUrl,
         backendId = backendId,
         searchTimerId = searchTimerId,
@@ -364,7 +325,7 @@ class TimersRepositoryImpl @Inject constructor(
         backendId: String,
         searchTimerId: String,
         body: SearchTimerMutationDto,
-    ): ApiResult<Unit> {
+    ): ApiResult<TimerOperationOutcome> {
         val authHeader = when (val h = deviceVault.requireAuthHeader()) {
             is ApiResult.Success -> h.value
             is ApiResult.Failure -> return h
@@ -384,7 +345,7 @@ class TimersRepositoryImpl @Inject constructor(
                 PublicV1ErrorMapper.mapHttpError(detailResp.code(), detailResp.errorBody()?.string()),
             )
         }
-        val etag = detailResp.headers()["ETag"]?.takeIf { it.isNotBlank() }
+        val etag = detailResp.headers()["ETag"]?.takeIf { it.isStrongEntityTag() }
             ?: return ApiResult.Failure(
                 ApiError.ContractViolation("Suchtimer-ETag fehlt in der Serverantwort."),
             )
@@ -400,14 +361,58 @@ class TimersRepositoryImpl @Inject constructor(
                 body = body,
             )
         } catch (t: Throwable) {
-            return ApiResult.Failure(PublicV1ErrorMapper.mapThrowable(t))
+            return uncertainMutation(t)
         }
-        if (!mutateResp.isSuccessful) {
-            return ApiResult.Failure(
-                PublicV1ErrorMapper.mapHttpError(mutateResp.code(), mutateResp.errorBody()?.string()),
-            )
+        return readAdmittedOperation(baseUrl, backendId, authHeader, mutateResp)
+    }
+
+    private fun nativeActionResult(response: Response<NativeTimerActionResultDto>): ApiResult<Unit> {
+        if (!response.isSuccessful) {
+            return ApiResult.Failure(PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()))
         }
-        return ApiResult.Success(Unit)
+        return when (response.body()?.success) {
+            true -> ApiResult.Success(Unit)
+            false -> ApiResult.Failure(ApiError.ContractViolation("VDR hat die Timeraktion nicht bestätigt."))
+            null -> ApiResult.Failure(ApiError.ContractViolation("Timerergebnis unklar. Bitte Liste prüfen, nicht erneut auslösen."))
+        }
+    }
+
+    private fun uncertainMutation(t: Throwable): ApiResult.Failure {
+        if (t is CancellationException) throw t
+        return ApiResult.Failure(ApiError.ContractViolation(
+            "Auftragsergebnis unklar. Bitte Liste prüfen, nicht erneut auslösen. " +
+                PublicV1ErrorMapper.mapThrowable(t).userMessage,
+        ))
+    }
+
+    private suspend fun readAdmittedOperation(
+        baseUrl: ServerBaseUrl,
+        backendId: String,
+        auth: String,
+        response: Response<DurableOperationDto>,
+    ): ApiResult<TimerOperationOutcome> {
+        if (!response.isSuccessful) {
+            return ApiResult.Failure(PublicV1ErrorMapper.mapHttpError(response.code(), response.errorBody()?.string()))
+        }
+        val admitted = response.body()
+        if (response.code() != 202 || admitted == null || admitted.backendId != backendId ||
+            !Regex("op_[A-Za-z0-9_-]+").matches(admitted.operationId)
+        ) {
+            return ApiResult.Failure(ApiError.ContractViolation("Auftragsergebnis unklar. Bitte Liste prüfen, nicht erneut auslösen."))
+        }
+        // Never send credentials to a server-supplied Location URL. One read; SSE follows in ATV.2.
+        val read = try {
+            api.getOperation("${baseUrl.normalizedUrl}/api/v1/operations/${admitted.operationId}", auth)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            null
+        }
+        val observed = read?.takeIf { it.isSuccessful }?.body()
+        return ApiResult.Success(TimerOperationOutcome(
+            admitted.operationId,
+            if (observed != null && observed.operationId == admitted.operationId && observed.backendId == backendId)
+                observed.state else "outcome_unknown",
+        ))
     }
 
     private fun NativeTimerDto.toDomain(fallbackBackendId: String): NativeTimerItem = NativeTimerItem(

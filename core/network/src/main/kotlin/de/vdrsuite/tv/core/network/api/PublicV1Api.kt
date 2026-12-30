@@ -36,6 +36,10 @@ import de.vdrsuite.tv.core.network.dto.SearchTimerCreateDto
 import de.vdrsuite.tv.core.network.dto.SearchTimerDto
 import de.vdrsuite.tv.core.network.dto.SearchTimerMutationDto
 import de.vdrsuite.tv.core.network.dto.SearchTimersListResponseDto
+import de.vdrsuite.tv.core.network.dto.DurableOperationDto
+import de.vdrsuite.tv.core.network.dto.NativeTimerActionResultDto
+import de.vdrsuite.tv.core.network.dto.RecordingActionResultDto
+import de.vdrsuite.tv.core.network.dto.RecordingActionValidationDto
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -281,7 +285,7 @@ interface PublicV1Api {
         @Url url: String,
         @Header("Authorization") deviceAuthorization: String,
         @Body body: NativeTimerCreateDto,
-    ): Response<ResponseBody>
+    ): Response<NativeTimerActionResultDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @POST
@@ -290,7 +294,7 @@ interface PublicV1Api {
         @Header("Authorization") deviceAuthorization: String,
         @Query("backendId") backendId: String,
         @Body body: NativeTimerDirectUpdateDto,
-    ): Response<ResponseBody>
+    ): Response<NativeTimerActionResultDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @POST
@@ -299,7 +303,7 @@ interface PublicV1Api {
         @Header("Authorization") deviceAuthorization: String,
         @Query("backendId") backendId: String,
         @Body body: NativeTimerDirectDeleteDto,
-    ): Response<ResponseBody>
+    ): Response<NativeTimerActionResultDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @POST
@@ -309,7 +313,7 @@ interface PublicV1Api {
         @Header("If-Match") ifMatch: String,
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body body: EpgTimerIntentCreateDto,
-    ): Response<ResponseBody>
+    ): Response<DurableOperationDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @GET
@@ -336,7 +340,7 @@ interface PublicV1Api {
         @Query("backend") backend: String,
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body body: SearchTimerCreateDto,
-    ): Response<ResponseBody>
+    ): Response<DurableOperationDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @GET
@@ -356,11 +360,27 @@ interface PublicV1Api {
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @POST
-    suspend fun executeRecordingAction(
+    suspend fun validateRecordingAction(
         @Url url: String,
         @Header("Authorization") deviceAuthorization: String,
         @Body body: PublicRecordingActionRequestDto,
-    ): Response<ResponseBody>
+    ): Response<RecordingActionValidationDto>
+
+    @Headers("Accept: application/json", "Cache-Control: no-store")
+    @POST
+    suspend fun executeRecordingAction(
+        @Url url: String,
+        @Header("Authorization") deviceAuthorization: String,
+        @Header("If-Match") ifMatch: String,
+        @Body body: PublicRecordingActionRequestDto,
+    ): Response<RecordingActionResultDto>
+
+    @Headers("Accept: application/json", "Cache-Control: no-store")
+    @GET
+    suspend fun getOperation(
+        @Url url: String,
+        @Header("Authorization") deviceAuthorization: String,
+    ): Response<DurableOperationDto>
 
     @Headers("Accept: application/json", "Cache-Control: no-store")
     @POST
@@ -371,5 +391,5 @@ interface PublicV1Api {
         @Header("If-Match") ifMatch: String,
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body body: SearchTimerMutationDto,
-    ): Response<ResponseBody>
+    ): Response<DurableOperationDto>
 }

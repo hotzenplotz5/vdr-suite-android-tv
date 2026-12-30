@@ -2,7 +2,7 @@ name: Android TV CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/atv-development']
   pull_request:
     branches: [main]
 

@@ -127,3 +127,10 @@ data class SearchTimerMutationDto(
     val compareSummary: Boolean? = null,
     val avoidRepeats: Boolean? = null,
 )
+
+
+@Serializable
+data class NativeTimerActionResultDto(val success: Boolean)
+
+@Serializable
+data class DurableOperationDto(val operationId: String, val backendId: String, val state: String)
