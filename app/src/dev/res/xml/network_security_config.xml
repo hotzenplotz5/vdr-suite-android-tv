@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEV-Flavor Network Security Config:
+  - Allows local LAN HTTP testing (guarded in Kotlin by ServerBaseUrlValidator to RFC1918 / .local).
+  - System CAs and user-installed Homelab root CAs are trusted (TLS verification is never disabled).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
