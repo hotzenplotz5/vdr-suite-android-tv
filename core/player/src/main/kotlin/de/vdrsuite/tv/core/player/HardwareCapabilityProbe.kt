@@ -20,7 +20,7 @@ class HardwareCapabilityProbe @Inject constructor(
     @ApplicationContext private val context: Context,
     private val buildInfo: AppBuildInfo,
 ) {
-    fun probeRecordingCapabilities(): ClientMediaCapabilities {
+    fun probeRecordingCapabilities(preferFmp4ForSeek: Boolean = false): ClientMediaCapabilities {
         val supportedMimes = discoverDecoderMimes()
 
         val videoCodecs = buildList {
@@ -47,11 +47,10 @@ class HardwareCapabilityProbe @Inject constructor(
         val maxH = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
 
         return ClientMediaCapabilities(
-            // Prefer HLS with MPEG-TS segments (`hls-ts`) over `hls-fmp4` for DVB recordings:
-            // VDR recordings are natively MPEG-TS, so `hls-ts` preserves exact 90 kHz PTS/PCR A/V sync
-            // on Android TV / Amlogic decoders without fMP4 remux timestamp drift.
+            // VDR-Suite supports `startPositionSeconds` resume/seek on `hls-fmp4` (whereas `hls-ts`
+            // rejects positive `startPositionSeconds` with 409 `recording_resume_sync_profile_unavailable`).
             protocols = listOf("hls"),
-            containers = listOf("mpeg-ts", "fmp4"),
+            containers = if (preferFmp4ForSeek) listOf("fmp4") else listOf("mpeg-ts", "fmp4"),
             videoCodecs = videoCodecs,
             audioCodecs = audioCodecs,
             supportsByteRanges = true,

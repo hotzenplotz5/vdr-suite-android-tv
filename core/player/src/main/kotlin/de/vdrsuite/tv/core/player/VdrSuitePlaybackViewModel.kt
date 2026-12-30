@@ -268,7 +268,9 @@ class VdrSuitePlaybackViewModel @Inject constructor(
                     playbackRepository.startRecordingSession(
                         baseUrl = baseUrl,
                         recording = recording,
-                        capabilities = capabilityProbe.probeRecordingCapabilities(),
+                        capabilities = capabilityProbe.probeRecordingCapabilities(
+                            preferFmp4ForSeek = startPos != null && startPos > 0,
+                        ),
                         profileKey = capabilityProbe.buildProfileKey(),
                         startPositionSeconds = startPos,
                     )
@@ -721,7 +723,9 @@ class VdrSuitePlaybackViewModel @Inject constructor(
                     playbackRepository.startRecordingSession(
                         baseUrl = baseUrl,
                         recording = recording,
-                        capabilities = capabilityProbe.probeRecordingCapabilities(),
+                        capabilities = capabilityProbe.probeRecordingCapabilities(
+                            preferFmp4ForSeek = targetSeconds > 0,
+                        ),
                         profileKey = capabilityProbe.buildProfileKey(),
                         startPositionSeconds = targetSeconds.takeIf { it > 0 },
                     )
