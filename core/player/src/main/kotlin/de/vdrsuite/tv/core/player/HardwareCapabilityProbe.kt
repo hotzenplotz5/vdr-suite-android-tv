@@ -47,10 +47,11 @@ class HardwareCapabilityProbe @Inject constructor(
         val maxH = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
 
         return ClientMediaCapabilities(
-            // Advertise "progressive" alongside "hls" so VDR-Suite can serve compatible HD recordings
-            // via `progressive-direct` (HTTP byte-range seeking across the full duration, like Kodi),
-            // while still falling back automatically to `hls-ts` / `hls-fmp4` when audio transcoding is needed.
-            protocols = if (preferFmp4ForSeek) listOf("hls") else listOf("progressive", "hls"),
+            // Always use HLS for VDR recordings: raw VDR MPEG-TS over progressive-direct can fail
+            // Media3 container sniffing with ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED.
+            // Prefer `hls-ts` for normal playback (exact 90 kHz PTS/PCR A/V sync) and `hls-fmp4`
+            // when requesting server-side `startPositionSeconds` resume/seek.
+            protocols = listOf("hls"),
             containers = if (preferFmp4ForSeek) listOf("fmp4") else listOf("mpeg-ts", "fmp4"),
             videoCodecs = videoCodecs,
             audioCodecs = audioCodecs,
