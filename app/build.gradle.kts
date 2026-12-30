@@ -41,7 +41,7 @@ android {
         applicationId = "de.vdrsuite.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
+        versionCode = 6
         versionName = "1.0.0"
 
         buildConfigField("String", "BUILD_PHASE", "\"v1.0\"")
@@ -67,7 +67,7 @@ android {
             versionNameSuffix = "-dev"
             // In local LAN dev builds, RFC1918 / .local HTTP is allowed with an explicit UI warning.
             buildConfigField("boolean", "ALLOW_LAN_HTTP", "true")
-            resValue("string", "app_name", "VDR-Suite TV (Dev)")
+            resValue("string", "app_name", "VDR-Suite")
         }
         create("prod") {
             dimension = "environment"

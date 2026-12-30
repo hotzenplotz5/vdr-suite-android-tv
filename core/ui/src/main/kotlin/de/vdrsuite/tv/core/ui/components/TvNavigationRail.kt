@@ -61,8 +61,8 @@ import de.vdrsuite.tv.core.ui.theme.VdrSuiteColors
  *   when focus enters the rail.
  * - Entering the rail from content (via D-Pad Left or Back) always focuses the currently active
  *   destination rather than a spatially arbitrary sibling item.
- * - Moving Up/Down in the rail highlights items without auto-switching sections; pressing OK
- *   explicitly activates the focused destination.
+ * - Scrolling Up/Down inside the rail switches to the focused destination immediately for
+ *   instant live preview without requiring an extra OK press.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -223,6 +223,7 @@ private fun RailDestinationItem(
                 },
             )
             .focusRequester(focusRequester)
+            .onFocusChanged { if (it.isFocused && !active) onClick() }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
