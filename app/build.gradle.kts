@@ -48,6 +48,8 @@ android {
         buildConfigField("String", "BUILD_FINGERPRINT", "\"b$gitShortSha\"")
     }
 
+    base.archivesName.set("vdr-suite-android-tv-1.0.0")
+
     if (hasReleaseSigningConfig) {
         signingConfigs {
             create("release") {

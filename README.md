@@ -47,7 +47,7 @@ Eigenständiger nativer **Android TV / Google TV**-Client für **VDR-Suite** auf
 ./gradlew assembleProdRelease
 
 # Datenbewahrendes Update auf angeschlossenem Android TV (Keystore-Vault bleibt erhalten)
-adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
+adb install -r app/build/outputs/apk/dev/debug/vdr-suite-android-tv-1.0.0-dev-debug.apk
 ```
 
 ### Optionales Release-Signing
